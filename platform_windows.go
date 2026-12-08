@@ -124,7 +124,67 @@ func sendInstance(instance, msg string) bool {
 		return false
 	}
 	defer windows.CloseHandle(ev)
+	if msg == "show" {
+		allowForeground()
+	}
 	return windows.SetEvent(ev) == nil
+}
+
+// --- Bringing the settings window to the front ---
+//
+// Windows only lets a process move a window to the foreground if it has just
+// received user input. A click on the tray icon gives that right to the tray
+// process, not to the separate settings process, so the settings window used
+// to open behind the active window (or stay minimized) and seemed not to open
+// at all. The tray therefore hands the right on before it starts or signals
+// the settings process, and the settings process actively raises its window.
+
+var (
+	pAllowSetForeground = user32.NewProc("AllowSetForegroundWindow")
+	pSetForeground      = user32.NewProc("SetForegroundWindow")
+	pGetForeground      = user32.NewProc("GetForegroundWindow")
+	pBringWindowToTop   = user32.NewProc("BringWindowToTop")
+	pShowWindow         = user32.NewProc("ShowWindow")
+	pIsIconic           = user32.NewProc("IsIconic")
+	pAttachThreadInput  = user32.NewProc("AttachThreadInput")
+	glfwClassName, _    = windows.UTF16PtrFromString("GLFW30")
+)
+
+// allowForeground lets any process (in practice: the settings window) take
+// the foreground. It only has an effect while this process may do so itself,
+// e.g. right after a click on its tray icon.
+func allowForeground() {
+	const asfwAny = ^uint32(0) // ASFW_ANY, (DWORD)-1
+	pAllowSetForeground.Call(uintptr(asfwAny))
+}
+
+// bringToFront restores the settings window if it is minimized and makes it
+// the active window. Must run on the thread that owns the window.
+func bringToFront() {
+	wnd := ownWindow(glfwClassName)
+	if wnd == 0 {
+		return
+	}
+	const swRestore = 9
+	if iconic, _, _ := pIsIconic.Call(uintptr(wnd)); iconic != 0 {
+		pShowWindow.Call(uintptr(wnd), swRestore)
+	}
+	pSetForeground.Call(uintptr(wnd))
+	fg, _, _ := pGetForeground.Call()
+	if fg == 0 || windows.Handle(fg) == wnd {
+		return
+	}
+	// The right to take the foreground got lost (e.g. the window took a
+	// moment to appear): attach to the input of the active window's thread,
+	// which Windows accepts as permission.
+	fgThread, _ := windows.GetWindowThreadProcessId(windows.HWND(fg), nil)
+	self := windows.GetCurrentThreadId()
+	if fgThread != 0 && fgThread != self {
+		pAttachThreadInput.Call(uintptr(self), uintptr(fgThread), 1)
+		defer pAttachThreadInput.Call(uintptr(self), uintptr(fgThread), 0)
+	}
+	pBringWindowToTop.Call(uintptr(wnd))
+	pSetForeground.Call(uintptr(wnd))
 }
 
 func externalMonitorActive() bool { return false }
@@ -161,10 +221,15 @@ var (
 // trayWindow finds the hidden window that owns our tray icon (created by the
 // systray library with class "SystrayClass" and icon ID 100).
 func trayWindow() windows.Handle {
+	return ownWindow(trayClassName)
+}
+
+// ownWindow finds this process's top-level window of the given class.
+func ownWindow(class *uint16) windows.Handle {
 	self := uint32(os.Getpid())
 	var h uintptr
 	for {
-		h, _, _ = pFindWindowExW.Call(0, h, uintptr(unsafe.Pointer(trayClassName)), 0)
+		h, _, _ = pFindWindowExW.Call(0, h, uintptr(unsafe.Pointer(class)), 0)
 		if h == 0 {
 			return 0
 		}

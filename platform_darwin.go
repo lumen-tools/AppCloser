@@ -319,3 +319,8 @@ func instanceRunning(instance string) bool {
 func isolatedVars(data string) map[string]string {
 	return map[string]string{"HOME": data}
 }
+
+// allowForeground and bringToFront are only needed on Windows, where a
+// process may not move its window to the front by itself.
+func allowForeground() {}
+func bringToFront()    {}

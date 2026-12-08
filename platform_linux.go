@@ -446,3 +446,8 @@ func ownProcesses() []int {
 // procIsSystem: on Linux, programs started by a trigger are never shared
 // system helpers of this kind.
 func procIsSystem(int) bool { return false }
+
+// allowForeground and bringToFront are only needed on Windows, where a
+// process may not move its window to the front by itself.
+func allowForeground() {}
+func bringToFront()    {}
