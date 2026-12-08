@@ -14,6 +14,7 @@ jobs:
   build:
     name: Windows and Linux
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -21,11 +22,32 @@ jobs:
         with:
           go-version-file: go.mod
 
+      # The runner's default Ubuntu mirror is sometimes very slow (about
+      # 100 KB/s on 2026-12-08), and the MinGW packages are over 100 MB.
+      # archive.ubuntu.com goes first; the runner's own mirrors stay as
+      # fallback. Acquire timeouts catch a real stall, slow but steady
+      # downloads are allowed to finish.
       - name: Install build dependencies
+        timeout-minutes: 25
         run: |
-          sudo apt-get update
-          sudo apt-get install -y gcc-mingw-w64-x86-64 libgl1-mesa-dev xorg-dev \
-            libxkbcommon-dev libwayland-dev wayland-protocols zip
+          echo "Default mirrors:"; cat /etc/apt/apt-mirrors.txt
+          { printf 'http://archive.ubuntu.com/ubuntu/\tpriority:1\n'
+            grep -Ev '^https?://archive\.ubuntu\.com/' /etc/apt/apt-mirrors.txt | sed 's/priority:[0-9]*/priority:5/'
+          } | sudo tee /etc/apt/apt-mirrors.txt.new >/dev/null
+          sudo mv /etc/apt/apt-mirrors.txt.new /etc/apt/apt-mirrors.txt
+          echo "Mirrors used:"; cat /etc/apt/apt-mirrors.txt
+          apt_opts=(-o Acquire::Retries=5 -o Acquire::http::Timeout=60 -o Acquire::https::Timeout=60)
+          for attempt in 1 2; do
+            if sudo apt-get "${apt_opts[@]}" update &&
+               sudo apt-get "${apt_opts[@]}" install -y \
+                 gcc-mingw-w64-x86-64 libgl1-mesa-dev xorg-dev \
+                 libxkbcommon-dev libwayland-dev wayland-protocols zip; then
+              exit 0
+            fi
+            echo "apt attempt $attempt failed, retrying in 15s" >&2
+            sleep 15
+          done
+          exit 1
 
       - name: Vet and test
         run: |
@@ -44,6 +66,7 @@ jobs:
   build-mac:
     name: macOS
     runs-on: macos-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -71,6 +94,7 @@ jobs:
     needs: [build, build-mac]
     if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
