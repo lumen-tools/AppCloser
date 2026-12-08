@@ -75,7 +75,10 @@ func runSettings() {
 	// size if it differs from the estimate.
 	go func() {
 		time.Sleep(150 * time.Millisecond)
-		fyne.Do(func() { u.fitWindow(u.win.Canvas().Scale()) })
+		fyne.Do(func() {
+			u.fitWindow(u.win.Canvas().Scale())
+			bringToFront()
+		})
 	}()
 	u.app.Run()
 	os.Exit(0)
@@ -125,6 +128,7 @@ func (u *ui) quitAll() {
 func (u *ui) showWindow() {
 	u.win.Show()
 	u.win.RequestFocus()
+	bringToFront()
 }
 
 func (u *ui) setPaused(p bool) {

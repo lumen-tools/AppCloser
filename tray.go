@@ -85,6 +85,9 @@ func trayReady() {
 }
 
 func openSettingsWindow() {
+	// Pass on the right to take the foreground (Windows), which the click on
+	// the tray icon gave to this process.
+	allowForeground()
 	if sendInstance("settings", "show") {
 		return
 	}
