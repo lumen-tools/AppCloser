@@ -36,6 +36,15 @@ func runTray(openSettings bool) {
 	if openSettings {
 		openSettingsWindow()
 	}
+	// A click on the icon opens the settings window; on macOS a click on a
+	// menu bar item opens its menu, as usual there. This must be set before
+	// systray.Run: on Linux the library tells the panel whether a click opens
+	// the menu (ItemIsMenu) right at start, in parallel to trayReady, so
+	// setting it there made a left click open the menu instead most of the
+	// time.
+	if runtime.GOOS != "darwin" {
+		systray.SetOnTapped(openSettingsWindow)
+	}
 	systray.Run(trayReady, nil)
 	// Only reached if the tray icon could not be created: keep monitoring.
 	select {}
@@ -49,10 +58,6 @@ func trayReady() {
 	mPause := systray.AddMenuItemCheckbox("Pause monitoring", "", paused)
 	systray.AddSeparator()
 	mQuit := systray.AddMenuItem("Quit AppCloser", "")
-	// On macOS a click on a menu bar item opens its menu, as usual there.
-	if runtime.GOOS != "darwin" {
-		systray.SetOnTapped(openSettingsWindow)
-	}
 
 	go func() {
 		for {
