@@ -14,6 +14,7 @@ jobs:
   build:
     name: Windows and Linux
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -21,11 +22,23 @@ jobs:
         with:
           go-version-file: go.mod
 
+      # A stalled mirror once hung this step for over 40 minutes. Each apt
+      # attempt is capped; the whole step is retried up to three times.
       - name: Install build dependencies
+        timeout-minutes: 15
         run: |
-          sudo apt-get update
-          sudo apt-get install -y gcc-mingw-w64-x86-64 libgl1-mesa-dev xorg-dev \
-            libxkbcommon-dev libwayland-dev wayland-protocols zip
+          apt_opts=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+          for attempt in 1 2 3; do
+            if timeout 4m sudo apt-get "${apt_opts[@]}" update &&
+               timeout 6m sudo apt-get "${apt_opts[@]}" install -y \
+                 gcc-mingw-w64-x86-64 libgl1-mesa-dev xorg-dev \
+                 libxkbcommon-dev libwayland-dev wayland-protocols zip; then
+              exit 0
+            fi
+            echo "apt attempt $attempt failed, retrying in 15s" >&2
+            sleep 15
+          done
+          exit 1
 
       - name: Vet and test
         run: |
@@ -44,6 +57,7 @@ jobs:
   build-mac:
     name: macOS
     runs-on: macos-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -71,6 +85,7 @@ jobs:
     needs: [build, build-mac]
     if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
