@@ -322,5 +322,7 @@ func isolatedVars(data string) map[string]string {
 
 // allowForeground and bringToFront are only needed on Windows, where a
 // process may not move its window to the front by itself.
-func allowForeground() {}
-func bringToFront()    {}
+func allowForeground()     {}
+func bringToFront()        {}
+func claimForeground()     {}
+func raiseSettingsWindow() {}

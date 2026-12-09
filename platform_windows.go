@@ -5,8 +5,10 @@ import (
 
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -147,6 +149,8 @@ var (
 	pShowWindow         = user32.NewProc("ShowWindow")
 	pIsIconic           = user32.NewProc("IsIconic")
 	pAttachThreadInput  = user32.NewProc("AttachThreadInput")
+	pFindWindowW        = user32.NewProc("FindWindowW")
+	pIsWindowVisible    = user32.NewProc("IsWindowVisible")
 	glfwClassName, _    = windows.UTF16PtrFromString("GLFW30")
 )
 
@@ -161,10 +165,14 @@ func allowForeground() {
 // bringToFront restores the settings window if it is minimized and makes it
 // the active window. Must run on the thread that owns the window.
 func bringToFront() {
-	wnd := ownWindow(glfwClassName)
-	if wnd == 0 {
-		return
+	if wnd := ownWindow(glfwClassName); wnd != 0 {
+		raiseWindow(wnd)
 	}
+}
+
+// raiseWindow restores a window if it is minimized and makes it the active
+// window.
+func raiseWindow(wnd windows.Handle) {
 	const swRestore = 9
 	if iconic, _, _ := pIsIconic.Call(uintptr(wnd)); iconic != 0 {
 		pShowWindow.Call(uintptr(wnd), swRestore)
@@ -185,6 +193,40 @@ func bringToFront() {
 	}
 	pBringWindowToTop.Call(uintptr(wnd))
 	pSetForeground.Call(uintptr(wnd))
+}
+
+// claimForeground is called by the tray right after a click on its icon:
+// activating its own (hidden) window makes the tray the foreground process,
+// so it may pass the foreground on (allowForeground) and raise the settings
+// window itself (raiseSettingsWindow).
+func claimForeground() {
+	if wnd := trayWindow(); wnd != 0 {
+		pSetForeground.Call(uintptr(wnd))
+	}
+}
+
+// raiseSettingsWindow brings the settings window to the front from the tray
+// process, which got the click on the icon and therefore the right to do so.
+// The settings process tries the same itself, but Windows often refuses it
+// there: then the window opened behind other windows and a click on the icon
+// seemed to do nothing. The window may need a moment to appear (a new
+// settings process starts first), so it waits up to 5 seconds for it.
+func raiseSettingsWindow() {
+	title, _ := windows.UTF16PtrFromString("AppCloser Settings")
+	go func() {
+		runtime.LockOSThread() // AttachThreadInput works per thread
+		defer runtime.UnlockOSThread()
+		for i := 0; i < 50; i++ {
+			h, _, _ := pFindWindowW.Call(uintptr(unsafe.Pointer(glfwClassName)), uintptr(unsafe.Pointer(title)))
+			if h != 0 {
+				if visible, _, _ := pIsWindowVisible.Call(h); visible != 0 {
+					raiseWindow(windows.Handle(h))
+					return
+				}
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}()
 }
 
 func externalMonitorActive() bool { return false }

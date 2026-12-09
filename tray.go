@@ -90,9 +90,12 @@ func trayReady() {
 }
 
 func openSettingsWindow() {
-	// Pass on the right to take the foreground (Windows), which the click on
-	// the tray icon gave to this process.
+	// Windows: take the foreground right that the click on the tray icon gave
+	// to this process, pass it on to the settings process, and raise the
+	// settings window from here as well (only this process surely may).
+	claimForeground()
 	allowForeground()
+	defer raiseSettingsWindow()
 	if sendInstance("settings", "show") {
 		return
 	}
