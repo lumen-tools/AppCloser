@@ -19,6 +19,7 @@ func main() {
 			mode = a
 		}
 	}
+	logCrashes("tray")
 	leaveProgramFolder()
 	switch mode {
 	case "--headless":
