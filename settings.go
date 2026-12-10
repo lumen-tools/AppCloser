@@ -36,7 +36,17 @@ type ui struct {
 // only the tray icon is active.
 func runSettings() {
 	u := &ui{}
+	// Messages can arrive while this process is still starting, typically the
+	// second click of a double-click on the tray icon. fyne.Do needs the app
+	// (fyne.CurrentApp() is nil before app.New), so handling a message that
+	// early crashed the process silently: a click showed only a busy cursor
+	// and no window. Messages therefore wait until the window exists.
+	ready := make(chan struct{})
 	if !instanceLock("settings", func(msg string) {
+		if msg != "show" && msg != "quit" {
+			return // e.g. "ping": only checks that the window runs
+		}
+		<-ready
 		switch msg {
 		case "show":
 			fyne.Do(u.showWindow)
@@ -71,6 +81,7 @@ func runSettings() {
 	}()
 
 	u.win.Show()
+	close(ready)
 	// The real display scale is known once the window exists; correct the
 	// size if it differs from the estimate.
 	go func() {

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"sync"
 	"time"
 
 	"fyne.io/systray"
@@ -99,12 +100,32 @@ func openSettingsWindow() {
 	if sendInstance("settings", "show") {
 		return
 	}
+	// A double-click reports two clicks. If the settings process started by
+	// the first one is still starting up (it cannot receive messages yet), do
+	// not start a second one: the window opens by itself once it is ready.
+	settingsMu.Lock()
+	defer settingsMu.Unlock()
+	if settingsStarting && time.Since(settingsStartedAt) < 10*time.Second {
+		return
+	}
 	cmd := exec.Command(exePath(settingsExe))
 	cmd.Env = origEnv
 	if cmd.Start() == nil {
-		go cmd.Wait()
+		settingsStarting, settingsStartedAt = true, time.Now()
+		go func() {
+			cmd.Wait()
+			settingsMu.Lock()
+			settingsStarting = false
+			settingsMu.Unlock()
+		}()
 	}
 }
+
+var (
+	settingsMu        sync.Mutex
+	settingsStarting  bool // a settings process started by the tray still runs
+	settingsStartedAt time.Time
+)
 
 func quitTray() {
 	stopBackground()
